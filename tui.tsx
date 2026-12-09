@@ -77,6 +77,38 @@ export default Plugin.define({
       return jsx("text", { fg: context.theme.text.muted, children: `GO ${parts.join(" · ")}` })
     }
 
+    // Sidebar TUI: full usage panel, keeping the compact footer indicator too.
+    const bar = (pct: number, size = 20) => {
+      const p = Math.max(0, Math.min(100, Math.round(pct)))
+      const filled = Math.round(p * size / 100)
+      return "█".repeat(filled) + "░".repeat(size - filled)
+    }
+    const renderSidebar = () => {
+      const rows: any[] = [
+        jsx("text", { fg: context.theme.text.base, children: "OpenCode Go Usage" }),
+      ]
+      if (state.mode === "loading")
+        rows.push(jsx("text", { fg: context.theme.text.muted, children: "Loading..." }))
+      else if (state.mode === "out")
+        rows.push(jsx("text", { fg: context.theme.text.muted, children: "Not signed in to a Console workspace" }))
+      else if (state.mode === "err")
+        rows.push(jsx("text", { fg: context.theme.text.muted, children: "Usage unavailable (GO ?)" }))
+      else
+        state.windows.forEach((w: Window, i: number) => {
+          const pct = Math.round(w.percent ?? 0)
+          const label = ["5h", "7d", "30d"][i] ?? `w${i}`
+          const reset = w.limited
+            ? `limited · resets in ${human((w.resetsAt ?? 0) - Date.now())}`
+            : w.resetsAt ? `resets in ${human(w.resetsAt - Date.now())}` : ""
+          const warn = pace(state.samples.map((s: Sample) => ({ t: s.t, p: s.p[i] ?? 0 })), w.resetsAt, Date.now())
+          rows.push(jsx("text", { fg: context.theme.text.action.primary.base, children: `${label} [${bar(pct)}] ${pct}%` }))
+          if (reset || warn)
+            rows.push(jsx("text", { fg: context.theme.text.muted, children: `${reset}${warn}` }))
+        })
+      return jsx("box", { width: "100%", flexDirection: "column", gap: 0, children: rows })
+    }
+    const offSidebar = context.ui.slot({ append: "sidebar.content", render: renderSidebar })
+
     context.ui.slot({ append: "prompt.footer.status", render })
     context.ui.slot({ append: "home.footer.status", render })
     context.keymap.layer(() => ({
@@ -98,6 +130,6 @@ export default Plugin.define({
       ],
       bindings: ["go-usage.debug"],
     }))
-    return () => { clearInterval(timer); clearTimeout(failTimer) }
+    return () => { clearInterval(timer); clearTimeout(failTimer); offSidebar() }
   },
 })
