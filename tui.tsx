@@ -121,6 +121,25 @@ export default Plugin.define({
 
     const offPromptFooter = context.ui.slot({ append: "prompt.footer.status", render })
     const offHomeFooter = context.ui.slot({ append: "home.footer.status", render })
+    context.keymap.layer(() => ({
+      mode: "global",
+      commands: [
+        {
+          id: "go-usage.debug",
+          title: "go-usage: toggle debug logging",
+          group: "go-usage",
+          palette: true,
+          slash: { name: "go-usage-debug" },
+          run() {
+            update((d) => { d.dbg = !d.dbg })
+            const on = state.dbg
+            dbg(`debug toggled ${on ? "on" : "off"}`)
+            context.ui.toast.show({ title: "go-usage", message: `debug ${on ? "on → " + DEBUG_LOG : "off"}`, duration: 4000 })
+          },
+        },
+      ],
+      bindings: ["go-usage.debug"],
+    }))
     return () => { clearInterval(timer); clearTimeout(failTimer); offSidebar(); offPromptFooter(); offHomeFooter() }
   },
 })
