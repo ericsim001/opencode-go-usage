@@ -78,58 +78,49 @@ export default Plugin.define({
     }
 
     // Sidebar TUI: full usage panel, keeping the compact footer indicator too.
+    const muted = context.theme.text.muted
+    const base = context.theme.text.base
+    const primary = context.theme.text.action.primary.base
+    const destructive = context.theme.text.action.destructive.base
     const bar = (pct: number, size = 20) => {
       const p = Math.max(0, Math.min(100, Math.round(pct)))
       const filled = Math.round(p * size / 100)
       return "█".repeat(filled) + "░".repeat(size - filled)
     }
     const renderSidebar = () => {
-      const rows: any[] = [
-        jsx("text", { fg: context.theme.text.base, children: "OpenCode Go Usage" }),
-      ]
-      if (state.mode === "loading")
-        rows.push(jsx("text", { fg: context.theme.text.muted, children: "Loading..." }))
-      else if (state.mode === "out")
-        rows.push(jsx("text", { fg: context.theme.text.muted, children: "Not signed in to a Console workspace" }))
-      else if (state.mode === "err")
-        rows.push(jsx("text", { fg: context.theme.text.muted, children: "Usage unavailable (GO ?)" }))
-      else
+      const rows: ReturnType<typeof jsx>[] = []
+      rows.push(jsx("text", { fg: base, children: "OpenCode Go Usage" }))
+      const pushWindows = (stale: boolean) => {
         state.windows.forEach((w: Window, i: number) => {
           const pct = Math.round(w.percent ?? 0)
-          const label = ["5h", "7d", "30d"][i] ?? `w${i}`
+          const label = ["rolling", "weekly", "monthly"][i] ?? `w${i}`
+          const mark = w.limited ? "! " : pct >= 85 ? "▲ " : ""
           const reset = w.limited
             ? `limited · resets in ${human((w.resetsAt ?? 0) - Date.now())}`
             : w.resetsAt ? `resets in ${human(w.resetsAt - Date.now())}` : ""
           const warn = pace(state.samples.map((s: Sample) => ({ t: s.t, p: s.p[i] ?? 0 })), w.resetsAt, Date.now())
-          rows.push(jsx("text", { fg: context.theme.text.action.primary.base, children: `${label} [${bar(pct)}] ${pct}%` }))
+          rows.push(jsx("text", { fg: w.limited ? destructive : primary, children: `${mark}${label} [${bar(pct)}] ${pct}%` }))
           if (reset || warn)
-            rows.push(jsx("text", { fg: context.theme.text.muted, children: `${reset}${warn}` }))
+            rows.push(jsx("text", { fg: muted, children: `${reset}${warn}` }))
         })
+        if (stale) rows.push(jsx("text", { fg: muted, children: "stale: last refresh failed" }))
+      }
+      if (state.mode === "loading")
+        rows.push(jsx("text", { fg: muted, children: "Loading..." }))
+      else if (state.mode === "out")
+        rows.push(jsx("text", { fg: muted, children: "Not signed in to a Console workspace" }))
+      else if (state.mode === "err") {
+        if (state.windows.length === 0) rows.push(jsx("text", { fg: muted, children: "Usage unavailable" }))
+        else pushWindows(true)
+      } else pushWindows(false)
       return jsx("box", { width: "100%", flexDirection: "column", gap: 0, children: rows })
     }
-    const offSidebar = context.ui.slot({ append: "sidebar.content", render: renderSidebar })
+    const offSidebar = context.options?.sidebar === false
+      ? () => {}
+      : context.ui.slot({ append: "sidebar.content", render: renderSidebar })
 
-    context.ui.slot({ append: "prompt.footer.status", render })
-    context.ui.slot({ append: "home.footer.status", render })
-    context.keymap.layer(() => ({
-      mode: "global",
-      commands: [
-        {
-          id: "go-usage.debug",
-          title: "go-usage: toggle debug logging",
-          group: "go-usage",
-          palette: true,
-          slash: { name: "go-usage-debug" },
-          run() {
-            update((d) => { d.dbg = !d.dbg })
-            const on = state.dbg
-            dbg(`debug toggled ${on ? "on" : "off"}`)
-            context.ui.toast.show({ title: "go-usage", message: `debug ${on ? "on → " + DEBUG_LOG : "off"}`, duration: 4000 })
-          },
-        },
-      ],
-      bindings: ["go-usage.debug"],
-    }))
-    return () => { clearInterval(timer); clearTimeout(failTimer); offSidebar() }
+    const offPromptFooter = context.ui.slot({ append: "prompt.footer.status", render })
+    const offHomeFooter = context.ui.slot({ append: "home.footer.status", render })
+    return () => { clearInterval(timer); clearTimeout(failTimer); offSidebar(); offPromptFooter(); offHomeFooter() }
   },
 })
